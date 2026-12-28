@@ -1,7 +1,9 @@
 """Focused tests for scripts/linux_vm_smoke_test.sh assertions."""
 from __future__ import annotations
 
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +13,10 @@ SMOKE_SCRIPT = REPO_ROOT / "scripts" / "linux_vm_smoke_test.sh"
 
 
 class SmokeScriptTests(unittest.TestCase):
+    @unittest.skipIf(
+        sys.platform == "win32" or shutil.which("bash") is None,
+        "bash smoke script is intended for Linux/POSIX clients",
+    )
     def test_bash_syntax_ok(self) -> None:
         proc = subprocess.run(
             ["bash", "-n", str(SMOKE_SCRIPT)],
@@ -23,6 +29,9 @@ class SmokeScriptTests(unittest.TestCase):
         # Mirror the exact negative-token check from scripts/linux_vm_smoke_test.sh
         script_text = SMOKE_SCRIPT.read_text(encoding="utf-8")
         self.assertIn('grep -qE "HTTP 401\\b"', script_text)
+
+        if sys.platform == "win32" or shutil.which("bash") is None:
+            self.skipTest("bash grep check is intended for Linux/POSIX clients")
 
         def check(stderr_text: str) -> bool:
             proc = subprocess.run(
