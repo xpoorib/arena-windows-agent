@@ -183,12 +183,17 @@ cd C:\arena-windows-agent
   -InstallStartupTask
 ```
 
-* **Account & session:** The scheduled task (`ArenaWindowsAgent`) runs as
-  the **logged-on local user account** (e.g. `arena`) at logon, in that
-  user's **interactive desktop session** — **not** as `SYSTEM` / Session 0.
-  Windows blocks `screenshot` and `clipboard` in Session 0; keeping the
-  agent user signed in and the desktop **unlocked** is required for both
-  actions to succeed.
+* **Account & session:** The scheduled task (`ArenaWindowsAgent`) is
+  registered with `-LogonType Interactive -RunLevel Limited` and triggered
+  `-AtLogOn -User $env:USERNAME` (see `scripts/setup-windows.ps1`). It runs
+  in that local user's **interactive desktop session** (Session 1+), never
+  as `SYSTEM` / Session 0, and without elevation.
+
+  | Desktop / Session state | `health` / `info` / `list_processes` | `screenshot` | `clipboard_get` / `clipboard_set` |
+  |---|---|---|---|
+  | Signed in & **unlocked** | Works | Works (real desktop) | Works |
+  | Signed in & **locked** | Works | May capture lock screen / fail | May return empty or fail |
+  | **Signed out** (no logon) | Gateway not started | Not available | Not available |
 * `-OpenFirewall` creates a Private-profile rule for TCP 8443 restricted to
   `$HostIp` only.
 * If you restart the VM, verify **both** stages separately from Linux:
