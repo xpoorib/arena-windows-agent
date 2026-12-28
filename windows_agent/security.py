@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -64,6 +65,8 @@ def _check_value_types(value: Any, depth: int) -> None:
     if value is None or isinstance(value, (str, int, float, bool)):
         if isinstance(value, str) and len(value) > 10_000:
             raise ValueError("string argument too long")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("non-finite numeric argument")
         return
     if isinstance(value, list):
         if len(value) > 100:
@@ -100,6 +103,13 @@ class RateLimiter:
     def allow(self, key: str) -> bool:
         now = time.monotonic()
         with self._lock:
+            # Prune fully-expired buckets occasionally so a long-running
+            # agent cannot grow this dict without bound.
+            if len(self._hits) > 4096:
+                self._hits = {
+                    k: v for k, v in self._hits.items()
+                    if v and now - v[-1] < self.window
+                }
             bucket = self._hits.setdefault(key, deque())
             while bucket and now - bucket[0] >= self.window:
                 bucket.popleft()

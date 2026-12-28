@@ -28,11 +28,17 @@ param(
     [string]$TokenFile = "$env:LOCALAPPDATA\ArenaWindowsAgent\token.txt",
     [string]$AuditLog = "$env:LOCALAPPDATA\ArenaWindowsAgent\audit.jsonl",
     [string]$RemoteAddress = "",
+    [string]$ServerSan = "",
+    [string]$OpenSslPath = "",
     [switch]$GenerateCerts,
     [switch]$OpenFirewall,
     [switch]$InstallStartupTask,
     [switch]$ForceCerts
 )
+# Notes:
+#  * -OpenFirewall requires an ELEVATED PowerShell session.
+#  * -ServerSan is forwarded to generate_certs.py, e.g. -ServerSan "IP:192.168.56.10"
+#    when the Linux agent reaches this VM at that IP (required for TLS hostname checks).
 
 $ErrorActionPreference = "Stop"
 
@@ -64,6 +70,8 @@ Write-Host "Using $pyVersion"
 if ($GenerateCerts) {
     $genArgs = @("$repoRoot\scripts\generate_certs.py", "--out", $CertDir)
     if ($ForceCerts) { $genArgs += "--force" }
+    if ($ServerSan) { $genArgs += @("--server-san", $ServerSan) }
+    if ($OpenSslPath) { $genArgs += @("--openssl", $OpenSslPath) }
     & $python @genArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Copy-Item "$CertDir\token.txt" $TokenFile -Force
@@ -87,10 +95,22 @@ if ($OpenFirewall) {
 }
 
 if ($InstallStartupTask) {
+    # Fail fast instead of registering a task that would fail at every logon.
+    foreach ($required in @(
+        (Join-Path $CertDir "server.crt"), (Join-Path $CertDir "server.key"),
+        (Join-Path $CertDir "ca.crt"), $TokenFile)) {
+        if (-not (Test-Path $required)) {
+            Write-Error "Missing $required - run with -GenerateCerts first (and copy the token file if you generated certs elsewhere)."
+        }
+    }
     $taskName = "ArenaWindowsAgent"
     $runScript = Join-Path $repoRoot "scripts\run-agent.ps1"
-    $action = New-ScheduledTaskAction -Execute "powershell.exe" `
-        -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runScript`" -BindAddress $BindAddress -Port $Port -CertDir $CertDir -TokenFile $TokenFile -AuditLog $AuditLog -RepoRoot `"$repoRoot`""
+    # Every path is quoted: user-profile paths may contain spaces.
+    $schedArgs = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $runScript +
+        '" -BindAddress "' + $BindAddress + '" -Port ' + $Port +
+        ' -CertDir "' + $CertDir + '" -TokenFile "' + $TokenFile +
+        '" -AuditLog "' + $AuditLog + '" -RepoRoot "' + $repoRoot + '"'
+    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $schedArgs
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
     # Interactive token is required for screenshot/clipboard (Session 0 has no desktop).
     $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
@@ -100,5 +120,4 @@ if ($InstallStartupTask) {
 
 Write-Host ""
 Write-Host "Manual start (foreground, for testing):"
-Write-Host "  powershell -ExecutionPolicy Bypass -File `"$repoRoot\scripts\run-agent.ps1`" -BindAddress $BindAddress -Port $Port -CertDir $CertDir -TokenFile $TokenFile"
-Write-Host "If $AuditLog does not exist yet and you want audit logging, the task/manual command above passes it."
+Write-Host "  powershell -ExecutionPolicy Bypass -File `"$repoRoot\scripts\run-agent.ps1`" -BindAddress $BindAddress -Port $Port -CertDir `"$CertDir`" -TokenFile `"$TokenFile`" -AuditLog `"$AuditLog`""

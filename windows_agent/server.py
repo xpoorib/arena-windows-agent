@@ -80,27 +80,49 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _authorized(self, action: str) -> bool:
         identity = _client_identity(self)
+        # Rate-limit BEFORE token verification: the client certificate is
+        # already authenticated by the TLS handshake, so keying on it here
+        # also throttles repeated bad-token guesses instead of only
+        # throttling already-authenticated callers.
+        if not self.limiter.allow(identity + "@" + self.client_address[0]):
+            self.audit.record(client=identity, action=action, ok=False, detail="rate limited")
+            self._send_json(429, {"ok": False, "error": "rate limited"})
+            return False
         header = self.headers.get("Authorization", "")
         provided = header[len("Bearer "):] if header.lower().startswith("bearer ") else None
         if not verify_token(provided, self.cfg.token_hash):
             self.audit.record(client=identity, action=action, ok=False, detail="bad token")
             self._send_json(401, {"ok": False, "error": "unauthorized"})
             return False
-        if not self.limiter.allow(identity + "@" + self.client_address[0]):
-            self.audit.record(client=identity, action=action, ok=False, detail="rate limited")
-            self._send_json(429, {"ok": False, "error": "rate limited"})
-            return False
         return True
 
-    def _read_json_body(self) -> Dict[str, Any]:
+    def _content_length(self) -> int:
         length = int(self.headers.get("Content-Length") or 0)
         if length < 0 or length > MAX_BODY_BYTES:
             raise ValueError("request body too large")
+        return length
+
+    def _read_json_body(self) -> Dict[str, Any]:
+        length = self._content_length()
         raw = self.rfile.read(length) if length else b"{}"
         data = json.loads(raw.decode("utf-8"))
         if not isinstance(data, dict):
             raise ValueError("request body must be a JSON object")
         return data
+
+    def _discard_body(self) -> None:
+        """Consume (and ignore) a request body, e.g. POST /v1/screenshot.
+
+        HTTP/1.1 keep-alive would otherwise mis-parse the unread `{}` body
+        as the start of the next request on a reused connection.
+        """
+        length = self._content_length()
+        remaining = length
+        while remaining > 0:
+            chunk = self.rfile.read(min(remaining, 8192))
+            if not chunk:
+                break
+            remaining -= len(chunk)
 
     # -- routes ------------------------------------------------------------
     def do_GET(self) -> None:
@@ -119,6 +141,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif self.path == "/v1/actions":
             if not self._authorized("list_actions"):
                 return
+            self.audit.record(client=_client_identity(self), action="list_actions", ok=True)
             self._send_json(200, {
                 "ok": True,
                 "simulated": self.backend.is_fake,
@@ -138,6 +161,11 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             self._execute_and_reply(action, args)
         elif self.path == "/v1/screenshot":
+            try:
+                self._discard_body()
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+                return
             if not self._authorized("screenshot"):
                 return
             identity = _client_identity(self)

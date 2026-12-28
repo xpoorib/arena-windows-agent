@@ -39,6 +39,10 @@ class ValidationTests(unittest.TestCase):
             validate_args({"text": "x" * 20_000})
         with self.assertRaises(ValueError):
             validate_args({"nested": {"a": {"b": {"c": {"d": {"e": 1}}}}}})
+        with self.assertRaises(ValueError):
+            validate_args({"limit": float("inf")})
+        with self.assertRaises(ValueError):
+            validate_args({"limit": float("nan")})
 
 
 class RateLimiterTests(unittest.TestCase):

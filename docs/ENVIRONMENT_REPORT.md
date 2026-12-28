@@ -24,7 +24,7 @@ Blockers reported by the checker:
 ```
 CPU virtualisation flags (vmx/svm) not exposed to this environment
 /dev/kvm not present (no KVM; nested virtualisation unavailable)
-no hypervisor found (qemu-system-x86_64 / virsh / VBoxManage / vmware)
+no hypervisor found (qemu-system-x86_64 / virsh / VBoxManage / vmware / Hyper-V vmconnect)
 RAM 3.85 GB is below the Windows 11 minimum of 4 GB
 free disk 19.28 GB < required ~80 GB (ISO ~9 GB + VM disk >=64 GB + host headroom)
 ```

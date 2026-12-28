@@ -54,7 +54,7 @@ class BackendError(RuntimeError):
 def _clamp_limit(value: Any, default: int = 50, maximum: int = 500) -> int:
     try:
         limit = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     return max(1, min(limit, maximum))
 
@@ -258,7 +258,7 @@ $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-$path = [System.IO.Path]::Combine($env:TEMP, "arena-screenshot-$PID.png")
+$path = [System.IO.Path]::Combine($env:TEMP, "arena-screenshot-" + [System.Guid]::NewGuid().ToString("N") + ".png")
 $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
 $graphics.Dispose(); $bitmap.Dispose()
 Write-Output $path
@@ -288,6 +288,8 @@ Write-Output $path
         text = str((args or {}).get("text", ""))
         if len(text) > 10_000:
             raise ValueError("clipboard text too long (max 10000 chars)")
+        if chr(0) in text:
+            raise ValueError("clipboard text contains a NUL byte")
         # Text travels via environment, never interpolated into the command.
         self._powershell_command(
             "Set-Clipboard -Value $env:ARENA_CLIPBOARD_TEXT",
@@ -391,6 +393,8 @@ class FakeBackend(BaseBackend):
         text = str((args or {}).get("text", ""))
         if len(text) > 10_000:
             raise ValueError("clipboard text too long (max 10000 chars)")
+        if chr(0) in text:
+            raise ValueError("clipboard text contains a NUL byte")
         self._clipboard = text
         return {"simulated": True, "ok": True}
 

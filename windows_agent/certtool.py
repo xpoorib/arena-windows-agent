@@ -14,11 +14,40 @@ Run:  ``python -m windows_agent.certtool --out ./certs``
 from __future__ import annotations
 
 import argparse
+import re
 import secrets
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+# SAN entries are written into an openssl extension file, so they are
+# strictly validated (DNS name or IP literal only) to make config-file
+# injection through this value impossible.
+_SAN_RE = re.compile(r"^(DNS:[A-Za-z0-9_.-]+|IP:[0-9a-fA-F.:]+)$")
+DEFAULT_SERVER_SANS = ["DNS:localhost", "IP:127.0.0.1"]
+
+
+def validate_server_sans(extra: list[str] | None) -> list[str]:
+    sans = list(DEFAULT_SERVER_SANS)
+    for entry in extra or []:
+        entry = entry.strip()
+        if not entry:
+            continue
+        if not _SAN_RE.match(entry):
+            raise ValueError(
+                f"invalid server SAN {entry!r}: expected DNS:<name> or IP:<address>"
+            )
+        if entry not in sans:
+            sans.append(entry)
+    return sans
+
+
+def _restrict_permissions(path: Path) -> None:
+    try:
+        path.chmod(0o600)
+    except (OSError, NotImplementedError):
+        pass  # e.g. Windows: rely on the user-profile ACLs instead
 
 
 def _run(openssl: str, args: list[str]) -> None:
@@ -38,7 +67,9 @@ def generate_certs(
     days: int = 825,
     overwrite: bool = False,
     openssl: str | None = None,
+    server_sans: list[str] | None = None,
 ) -> dict[str, Path]:
+    sans = validate_server_sans(server_sans)
     openssl = openssl or shutil.which("openssl") or ""
     if not openssl:
         raise RuntimeError(
@@ -62,14 +93,15 @@ def generate_certs(
     _run(openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes",
                    "-keyout", p("ca.key"), "-out", p("ca.crt"),
                    "-days", str(days), "-subj", f"/CN=Arena Agent CA"])
-    # Server cert (SAN for loopback + a friendly name; edit for LAN use)
+    # Server cert (SAN: loopback by default, plus any --server-san entries
+    # such as the VM's host-only IP, e.g. IP:192.168.56.10)
     _run(openssl, ["req", "-newkey", "rsa:2048", "-nodes",
                    "-keyout", p("server.key"), "-out", p("server.csr"),
                    "-subj", f"/CN={server_cn}"])
     ext = out / "server_ext.cnf"
     ext.write_text(
         "[v3_req]\n"
-        "subjectAltName=DNS:localhost,IP:127.0.0.1\n"
+        f"subjectAltName={','.join(sans)}\n"
         "extendedKeyUsage=serverAuth\n", encoding="utf-8",
     )
     _run(openssl, ["x509", "-req", "-in", p("server.csr"), "-CA", p("ca.crt"),
@@ -85,10 +117,8 @@ def generate_certs(
     # Bearer token (sent only inside TLS; server stores its SHA-256 hash)
     token = secrets.token_urlsafe(32)
     (out / "token.txt").write_text(token + "\n", encoding="utf-8")
-    try:
-        (out / "token.txt").chmod(0o600)
-    except OSError:
-        pass
+    for secret_name in ("ca.key", "server.key", "client.key", "token.txt"):
+        _restrict_permissions(out / secret_name)
     for csr in ("server.csr", "client.csr"):
         (out / csr).unlink(missing_ok=True)
     ext.unlink(missing_ok=True)
@@ -100,10 +130,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default="certs")
     parser.add_argument("--days", type=int, default=825)
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--openssl", default=None,
+                        help="path to openssl binary (default: search PATH)")
+    parser.add_argument("--server-san", action="append", default=[],
+                        help="extra server SAN, e.g. IP:192.168.56.10 or "
+                             "DNS:my-vm (repeatable, comma-separated allowed). "
+                             "Needed when the client reaches the VM by IP/hostname.")
     ns = parser.parse_args(argv)
+    extra_sans = [
+        part for value in ns.server_san for part in value.split(",") if part.strip()
+    ]
     try:
-        files = generate_certs(ns.out, days=ns.days, overwrite=ns.force)
-    except (RuntimeError, FileExistsError) as exc:
+        files = generate_certs(
+            ns.out, days=ns.days, overwrite=ns.force,
+            openssl=ns.openssl, server_sans=extra_sans,
+        )
+    except (RuntimeError, FileExistsError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print("generated in", ns.out)

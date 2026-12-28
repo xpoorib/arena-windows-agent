@@ -35,6 +35,14 @@ class FakeBackendTests(unittest.TestCase):
     def test_clipboard_roundtrip(self):
         self.backend.clipboard_set({"text": "hello"})
         self.assertEqual(self.backend.clipboard_get()["text"], "hello")
+        with self.assertRaises(ValueError):
+            self.backend.clipboard_set({"text": "bad\x00text"})
+
+    def test_list_processes_nonfinite_limit_falls_back(self):
+        # Direct backend calls bypass server-side validation; int(inf) must
+        # not surface as an uncaught OverflowError.
+        result = self.backend.list_processes({"limit": float("inf")})
+        self.assertLessEqual(result["count"], 2)
 
     def test_open_app_allowlist(self):
         self.assertTrue(self.backend.open_app({"app": "notepad"})["ok"])

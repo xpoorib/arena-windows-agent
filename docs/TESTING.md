@@ -30,10 +30,12 @@ python -m unittest tests.test_windows_real -v
 ## Latest known local result (2026-12-28, this Linux sandbox)
 
 ```
-Ran 30 tests in ~3s — OK (skipped=4)
+Ran 33 tests in ~3s — OK (skipped=4)
 ```
 
-26 passed (suites 1–5), 4 skipped (suite 6/7: Windows-only, correctly
+29 passed (suites 1–5, including cert-SAN validation/generation and
+non-finite/clipboard argument regressions from the 2026-12-28 security
+review), 4 skipped (suite 6/7: Windows-only, correctly
 skipped rather than simulated). The GitHub Actions **Windows** job runs
 the same suite **plus** the real-backend smoke tests (suite 6) — check the
 PR's CI runs for that evidence; it still does not replace suite 8.

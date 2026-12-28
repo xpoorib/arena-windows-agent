@@ -18,12 +18,12 @@ credentials accordingly.
 
 | Layer | Mechanism |
 |---|---|
-| Transport encryption + peer identity | TLS ≥1.2 with **mutual** certificates from a private CA (`ssl.CERT_REQUIRED`); unknown client certs cannot even complete the handshake |
+| Transport encryption + peer identity | TLS ≥1.2 with **mutual** certificates from a private CA (`ssl.CERT_REQUIRED`); unknown client certs cannot even complete the handshake. The server certificate's SANs must include the VM IP/hostname clients connect to (`--server-san`, strictly validated against ext-file injection); private-key files get restrictive permissions at generation time where the OS supports it |
 | Second factor | Bearer token inside TLS; server stores only its SHA-256 hash and compares in constant time (`hmac.compare_digest`) |
 | Authorisation | Fixed action registry; app launches restricted to an allowlist of exe paths; scripts restricted to basenames inside `allowed_scripts/` (path traversal rejected) |
 | Arbitrary code | `run_powershell` **disabled by default**; enabling it requires the explicit server-side flag `--allow-arbitrary-powershell` and is loudly logged |
 | Input validation | Action-name regex, JSON args size/type/depth limits, per-action argument checks (e.g. clipboard text ≤ 10k chars, process limit clamped), request body ≤ 32 KB |
-| Abuse resistance | Per-client sliding-window rate limit (default 120 req/min) |
+| Abuse resistance | Per-client sliding-window rate limit (default 120 req/min), applied immediately after the TLS handshake (keyed by client-cert CN + source IP) and **before** token verification — so repeated bad-token guesses are throttled too, not just authenticated callers. Expired limiter entries are pruned periodically |
 | Auditability | Append-only JSONL audit log: timestamp, client certificate CN, action, ok/fail. **Tokens and cert contents are never logged** |
 | Output safety | Command output truncated to 64 KB; errors to clients are generic (details stay in server logs) |
 | Network exposure | Default bind is loopback. Binding to a LAN/VM address logs a warning; the setup script's firewall rule (if used) restricts the port to the single agent IP on the Private profile |

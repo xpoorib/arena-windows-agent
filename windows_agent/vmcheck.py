@@ -67,6 +67,7 @@ def check_environment(path: str = ".") -> Dict[str, Any]:
             "libvirt": "virsh",
             "virtualbox": "VBoxManage",
             "vmware": "vmware",
+            "hyperv": "vmconnect.exe",
         }.items()
     }
     mem_bytes = _total_memory_bytes()
@@ -86,8 +87,11 @@ def check_environment(path: str = ".") -> Dict[str, Any]:
             blockers.append("CPU virtualisation flags (vmx/svm) not exposed to this environment")
         if not kvm_exists:
             blockers.append("/dev/kvm not present (no KVM; nested virtualisation unavailable)")
-    if not any(hypervisors.values()) and sys.platform.startswith("linux"):
-        blockers.append("no hypervisor found (qemu-system-x86_64 / virsh / VBoxManage / vmware)")
+    # On every platform: without a detectable hypervisor we must not claim
+    # this host can run a VM (previously this check was Linux-only, which
+    # could false-positive on Windows/macOS hosts with no hypervisor).
+    if not any(hypervisors.values()):
+        blockers.append("no hypervisor found (qemu-system-x86_64 / virsh / VBoxManage / vmware / Hyper-V vmconnect)")
     if ram_gb is None:
         blockers.append("could not determine RAM size")
     elif ram_gb < MIN_RAM_GB:
