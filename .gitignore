@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets / certificates -- NEVER commit these
+certs/
+*.crt
+*.key
+*.pem
+token.txt
+*.pfx
+server_ext.cnf
+*.srl
+
+# Runtime artefacts
+audit.jsonl
+*.log
+screenshot*.png
+_scratch/

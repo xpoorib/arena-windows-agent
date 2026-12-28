@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-linux-simulated:
+    name: Linux (simulated backend + mTLS protocol)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Environment / VM capability report (informational)
+        run: python scripts/check_vm_environment.py
+      - name: Unit + protocol tests (fake backend on Linux)
+        run: python -m unittest discover -s tests -v
+
+  test-windows-real:
+    name: Windows (REAL Windows backend, hosted runner)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check PowerShell scripts parse
+        shell: powershell
+        run: |
+          $files = Get-ChildItem -Recurse -Filter *.ps1
+          foreach ($f in $files) {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { Write-Error "parse errors in $($f.FullName): $errors"; exit 1 }
+            Write-Host "OK $($f.FullName)"
+          }
+      - name: Unit + protocol tests (fake backend, on Windows)
+        run: python -m unittest discover -s tests -v
+      - name: Real Windows backend smoke test (system_info + processes)
+        run: |
+          python -c "from windows_agent.backends import WindowsBackend; b=WindowsBackend(scripts_dir='allowed_scripts'); print(b.system_info()); print(b.list_processes({'limit': 3}))"
+      - name: Note on coverage limits
+        shell: powershell
+        run: |
+          Write-Host "Hosted windows-latest is a real Windows Server runner, NOT a Windows 11 VM and has no interactive desktop - screenshot/clipboard are not exercised here (see docs/TESTING.md)."

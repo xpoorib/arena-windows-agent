@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arena-windows-agent"
+version = "0.1.0"
+description = "Secure gateway letting a trusted Linux agent control a real Windows host/VM over mTLS"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+license = { text = "MIT" }
+
+[project.scripts]
+arena-windows-agent = "windows_agent.__main__:main"
+arena-windows-agent-client = "windows_agent.client:main"
+arena-windows-agent-certtool = "windows_agent.certtool:main"
+
+[tool.setuptools.packages.find]
+include = ["windows_agent*"]
