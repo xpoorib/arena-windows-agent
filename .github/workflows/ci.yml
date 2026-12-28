@@ -49,4 +49,5 @@ jobs:
           python -c "from windows_agent.backends import WindowsBackend; b=WindowsBackend(scripts_dir='allowed_scripts'); print(b.system_info()); print(b.list_processes({'limit': 3}))"
       - name: Note on coverage limits
         shell: powershell
-        run: Write-Host "Hosted windows-latest is a real Windows Server runner, NOT a Windows 11 VM and has no interactive desktop: screenshot/clipboard are not exercised here (see docs/TESTING.md)."
+        run: |
+          Write-Host "Hosted windows-latest is a real Windows Server runner, NOT a Windows 11 VM and has no interactive desktop - screenshot/clipboard are not exercised here (see docs/TESTING.md)."
